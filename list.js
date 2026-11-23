@@ -148,13 +148,22 @@ window.openEditModal = function(firestoreId) {
     if (!student) return;
 
     const modal = document.getElementById('edit-modal');
+    const gradeSelect = document.getElementById('edit-grade');
     const slotsContainer = document.getElementById('edit-schedules-container');
-    if (!modal || !slotsContainer) return;
+    if (!modal || !gradeSelect || !slotsContainer) return;
 
     document.getElementById('edit-firestore-id').value = student.firestoreId;
     document.getElementById('edit-full-name').value = student.fullName || `${student.firstName || ''} ${student.lastName || ''}`.trim();
-    document.getElementById('edit-grade').value = student.grade || '';
     document.getElementById('edit-phone').value = student.phone || '';
+
+    const currentGrade = (student.grade || '').toString().trim();
+    if (currentGrade && !Array.from(gradeSelect.options).some(opt => opt.value === currentGrade)) {
+        const customOption = document.createElement('option');
+        customOption.value = currentGrade;
+        customOption.textContent = currentGrade;
+        gradeSelect.appendChild(customOption);
+    }
+    gradeSelect.value = currentGrade;
 
     slotsContainer.innerHTML = '';
     if (student.schedules && typeof student.schedules === 'object') {
