@@ -50,6 +50,55 @@
         </div>
     </main>
 
+    <!-- Edit Student Modal -->
+    <div id="edit-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 flex items-center justify-center p-4">
+        <div class="bg-white border border-slate-200 rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 class="font-bold text-slate-900 text-base">Edit Student Schedule</h3>
+                <button type="button" id="close-edit-modal" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="edit-student-form" class="space-y-4">
+                <input type="hidden" id="edit-firestore-id">
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="edit-full-name" class="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
+                        <input type="text" id="edit-full-name" required class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 outline-none">
+                    </div>
+                    <div>
+                        <label for="edit-grade" class="block text-xs font-semibold text-slate-600 mb-1">Grade</label>
+                        <input type="text" id="edit-grade" required class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 outline-none">
+                    </div>
+                </div>
+
+                <div>
+                    <label for="edit-phone" class="block text-xs font-semibold text-slate-600 mb-1">Phone</label>
+                    <input type="text" id="edit-phone" required class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-indigo-500 outline-none">
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-2">
+                        <label class="block text-xs font-bold uppercase text-slate-400 tracking-wider">Enrolled Days & Hours</label>
+                        <button type="button" id="add-schedule-slot-btn" class="text-xs font-semibold text-indigo-600 hover:text-indigo-700">+ Add Slot</button>
+                    </div>
+                    <div id="edit-schedules-container" class="space-y-2"></div>
+                </div>
+
+                <div class="flex items-center justify-end space-x-2 pt-3 border-t border-slate-100">
+                    <button type="button" id="cancel-edit-btn" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl">
+                        Cancel
+                    </button>
+                    <button type="submit" id="save-edit-btn" class="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl">
+                        Save Changes
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Floating Toast Notification -->
     <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-x-full transition-transform duration-300 ease-out bg-white border border-slate-200 shadow-xl rounded-2xl p-4 flex items-center space-x-3 max-w-sm">
         <i id="toast-icon" data-lucide="check-circle-2" class="w-5 h-5 text-emerald-400"></i>
