@@ -1,108 +1,64 @@
-import {
-    collection,
-    doc,
-    deleteDoc,
-    getDocs,
-    query,
-    where,
-    onSnapshot,
-    writeBatch
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-import { db } from "./firebase-config.js";
+const STUDENTS_COLLECTION = "students";
+let allStudents = [];
 
-let activeStudentId = null;
-let unsubscribeMessages = null;
-const MESSAGES_COLLECTION = "messages";
+async function loadStudentDirectory() {
+    const listEl = document.getElementById("teacher-student-list");
+    if (!listEl) return;
 
-window.deleteTeacherMessage = async function (messageId) {
-    if (!messageId) throw new Error("Missing message ID");
-    await deleteDoc(doc(db, MESSAGES_COLLECTION, messageId));
-};
+    const snap = await getDocs(collection(db, STUDENTS_COLLECTION));
+    allStudents = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderStudentList(allStudents);
+}
 
-window.clearTeacherChat = async function () {
-    if (!activeStudentId) throw new Error("No student selected");
+function renderStudentList(students) {
+    const listEl = document.getElementById("teacher-student-list");
+    if (!listEl) return;
 
-    const q = query(
-        collection(db, MESSAGES_COLLECTION),
-        where("studentId", "==", activeStudentId)
-    );
+    listEl.innerHTML = "";
+    if (!students.length) {
+        listEl.innerHTML = `<p class="text-[11px] text-slate-400 p-2">No students found.</p>`;
+        return;
+    }
 
-    const snapshot = await getDocs(q);
-    if (snapshot.empty) return;
+    students.forEach((student) => {
+        const label = student.name || student.fullName || student.id;
+        const code = student.studentId || student.code || student.id;
 
-    const batch = writeBatch(db);
-    snapshot.docs.forEach((docSnap) => batch.delete(docSnap.ref));
-    await batch.commit();
-};
-
-function listenToMessages(studentId) {
-    activeStudentId = studentId;
-    if (unsubscribeMessages) unsubscribeMessages();
-
-    const thread = document.getElementById("teacher-messages-thread");
-    const q = query(
-        collection(db, MESSAGES_COLLECTION),
-        where("studentId", "==", studentId)
-    );
-
-    unsubscribeMessages = onSnapshot(q, (snapshot) => {
-        const docs = snapshot.docs.sort((a, b) => {
-            const ta = a.data().timestamp?.toMillis?.() ?? 0;
-            const tb = b.data().timestamp?.toMillis?.() ?? 0;
-            return ta - tb;
-        });
-
-        thread.innerHTML = "";
-        if (!docs.length) {
-            thread.innerHTML = `<div class="h-full flex items-center justify-center text-xs text-slate-400">No messages yet.</div>`;
-            return;
-        }
-
-        docs.forEach((docSnap) => {
-            const msg = docSnap.data();
-            const isTeacher = msg.sender === "teacher";
-
-            const row = document.createElement("div");
-            row.setAttribute("data-message-item", "");
-            row.className = `group flex items-end gap-2 ${isTeacher ? "justify-end" : "justify-start"}`;
-
-            const deleteBtn = `
-                <button type="button" data-delete-message-id="${docSnap.id}" title="Delete message"
-                    class="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-600 p-1 rounded-lg transition">
-                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                </button>
-            `;
-
-            const bubble = `
-                <div class="max-w-[75%] px-3 py-2 rounded-2xl text-xs ${
-                    isTeacher
-                        ? "bg-indigo-600 text-white rounded-br-sm"
-                        : "bg-white border border-slate-200 text-slate-700 rounded-bl-sm"
-                }">
-                    <p>${escapeHtml(msg.text || "")}</p>
-                    <span class="block text-[9px] mt-1 ${isTeacher ? "text-indigo-200" : "text-slate-400"}">${msg.date || ""}</span>
-                </div>
-            `;
-
-            row.innerHTML = isTeacher ? deleteBtn + bubble : bubble + deleteBtn;
-            thread.appendChild(row);
-        });
-
-        thread.scrollTop = thread.scrollHeight;
-        if (window.lucide) lucide.createIcons();
-    }, (err) => {
-        console.error("Message listener error:", err);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "w-full text-left p-2.5 bg-white border border-slate-200 hover:border-indigo-300 rounded-xl transition";
+        btn.innerHTML = `
+            <div class="text-xs font-semibold text-slate-800">${escapeHtml(label)}</div>
+            <div class="text-[10px] text-slate-400">ID: ${escapeHtml(code)}</div>
+        `;
+        btn.addEventListener("click", () => selectStudent(student));
+        listEl.appendChild(btn);
     });
 }
 
-function escapeHtml(str) {
-    return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#039;");
+function selectStudent(student) {
+    activeStudentId = student.id;
+
+    document.getElementById("no-student-selected")?.classList.add("hidden");
+    document.getElementById("active-chat-container")?.classList.remove("hidden");
+
+    const nameEl = document.getElementById("chat-student-name");
+    const metaEl = document.getElementById("chat-student-meta");
+    if (nameEl) nameEl.textContent = student.name || student.fullName || student.id;
+    if (metaEl) metaEl.textContent = `Student ID: ${student.studentId || student.code || student.id}`;
+
+    listenToMessages(student.id);
 }
 
-window.listenToMessages = listenToMessages;
+window.filterStudentList = function () {
+    const q = (document.getElementById("teacher-search")?.value || "").trim().toLowerCase();
+    const filtered = allStudents.filter((s) =>
+        String(s.studentId || s.code || s.id || "").toLowerCase().includes(q) ||
+        String(s.name || s.fullName || "").toLowerCase().includes(q)
+    );
+    renderStudentList(filtered);
+};
+
+loadStudentDirectory();
