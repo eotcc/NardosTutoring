@@ -45,7 +45,24 @@ function getLocalCalendarDate(dateObj = new Date()) {
     const year = dateObj.getFullYear();
     const month = String(dateObj.getMonth() + 1).padStart(2, "0");
     const day = String(dateObj.getDate()).padStart(2, "0");
-    return `year-{month}-${day}`;
+    return `${year}-${month}-${day}`;
+}
+
+function formatMessageDate(msg) {
+    if (msg.date) return String(msg.date);
+
+    const parsed = msg.createdAt ? new Date(msg.createdAt) : null;
+    if (parsed && !Number.isNaN(parsed.getTime())) {
+        return getLocalCalendarDate(parsed);
+    }
+
+    return getLocalCalendarDate(new Date());
+}
+
+function formatMessageTime(msg) {
+    const parsed = msg.createdAt ? new Date(msg.createdAt) : null;
+    if (!parsed || Number.isNaN(parsed.getTime())) return "";
+    return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 async function loadStudentDirectory() {
@@ -177,14 +194,19 @@ function listenToMessages(studentId) {
                     </button>
                 `;
 
-                const metaBits = [msg.subject, msg.topic, msg.date].filter(Boolean).join(" • ");
+                const msgDate = formatMessageDate(msg);
+                const msgTime = formatMessageTime(msg);
+                const metaBits = isTeacher
+                    ? ""
+                    : [msg.subject, msg.topic, msgDate, msgTime].filter(Boolean).join(" • ");
+
                 const bubble = `
                     <div class="max-w-[75%] px-3 py-2 rounded-2xl text-xs ${
                         isTeacher
                             ? "bg-indigo-600 text-white rounded-br-sm"
                             : "bg-white border border-slate-200 text-slate-700 rounded-bl-sm"
                     }">
-                        ${metaBits ? `<div class="text-[9px] mb-1 isTeacher?"text-indigo-200":"text-slate-400"">{escapeHtml(metaBits)}</div>` : ""}
+                        ${metaBits ? `<div class="text-[9px] mb-1 text-slate-400">${escapeHtml(metaBits)}</div>` : ""}
                         <p class="whitespace-pre-wrap">${escapeHtml(msg.message || msg.text || "")}</p>
                     </div>
                 `;
@@ -278,6 +300,3 @@ function escapeHtml(text) {
 document.addEventListener("DOMContentLoaded", () => {
     loadStudentDirectory();
 });
-
-
-
