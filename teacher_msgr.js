@@ -1,200 +1,176 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js";
-import {
-    getFirestore,
-    collection,
-    query,
-    where,
-    getDocs,
-    addDoc
-} from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
+let currentTeacherCalendarDate = "";
+let pendingDeleteAction = null;
+let toastTimeout = null;
 
-const firebaseConfig = {
-    apiKey: "AIzaSyAgggGVm5GM14pjeLhGUTGLQf7NFmuzon8",
-    authDomain: "agreement-545d5.firebaseapp.com",
-    projectId: "agreement-545d5",
-    storageBucket: "agreement-545d5.firebasestorage.app",
-    messagingSenderId: "13682199073",
-    appId: "1:13682199073:web:4a45f594a814f3a8f73160",
-    measurementId: "G-N0NCRCPRY9"
-};
+function getTeacherCalendarParts(dateObj = new Date()) {
+    const year = dateObj.getFullYear();
+    const month = String(dateObj.getMonth() + 1).padStart(2, "0");
+    const day = String(dateObj.getDate()).padStart(2, "0");
+    const iso = `${year}-${month}-${day}`;
+    const display = dateObj.toLocaleDateString(undefined, {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        year: "numeric"
+    });
+    return { iso, display };
+}
 
-const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
+function setTeacherCalendarDate() {
+    const { iso, display } = getTeacherCalendarParts(new Date());
+    currentTeacherCalendarDate = iso;
 
-let allStudents = [];
-let activeStudent = null;
-
-document.addEventListener('DOMContentLoaded', () => {
-    fetchTeacherData();
-});
-
-window.fetchTeacherData = async function() {
-    try {
-        const querySnapshot = await getDocs(collection(db, "student_registrations"));
-        allStudents = [];
-        querySnapshot.forEach((docSnap) => {
-            const data = docSnap.data();
-            allStudents.push({ 
-                firestoreId: docSnap.id, 
-                ...data,
-                normalizedId: String(data.id || '').toUpperCase() 
-            });
-        });
-
-        renderStudentList(allStudents);
-        if (activeStudent) {
-            loadStudentThread(activeStudent);
-        }
-    } catch (error) {
-        console.error("Error loading teacher data:", error);
-        showToast("Error loading student records.", "error");
+    const sidebarDate = document.getElementById("teacher-current-date");
+    if (sidebarDate) {
+        sidebarDate.textContent = display;
     }
+
+    const chatDate = document.getElementById("active-chat-date");
+    if (chatDate) {
+        chatDate.textContent = iso;
+    }
+}
+
+window.getTeacherCalendarDate = function () {
+    if (!currentTeacherCalendarDate) {
+        setTeacherCalendarDate();
+    }
+    return currentTeacherCalendarDate;
 };
 
-function renderStudentList(students) {
-    const container = document.getElementById('teacher-student-list');
-    if (!container) return;
+function scheduleTeacherDailyDate() {
+    setTeacherCalendarDate();
 
-    if (students.length === 0) {
-        container.innerHTML = `<p class="text-xs text-slate-400 italic text-center py-4">No students found.</p>`;
+    const now = new Date();
+    const nextMidnight = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1,
+        0, 0, 0, 0
+    );
+    const msUntilMidnight = Math.max(0, nextMidnight - now);
+
+    setTimeout(() => {
+        setTeacherCalendarDate();
+        setInterval(setTeacherCalendarDate, 24 * 60 * 60 * 1000);
+    }, msUntilMidnight);
+}
+
+window.showTeacherToast = function (message, isError = false) {
+    const toast = document.getElementById("toast");
+    const msg = document.getElementById("toast-message");
+    const icon = document.getElementById("toast-icon");
+    if (!toast || !msg || !icon) return;
+
+    msg.textContent = message;
+    icon.setAttribute("data-lucide", isError ? "alert-circle" : "check-circle-2");
+    icon.className = `w-5 h-5 ${isError ? "text-red-400" : "text-emerald-400"}`;
+    if (window.lucide) lucide.createIcons();
+
+    toast.classList.remove("translate-x-full");
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => {
+        toast.classList.add("translate-x-full");
+    }, 3000);
+};
+
+function openDeleteModal(title, description, onConfirm) {
+    const modal = document.getElementById("delete-modal");
+    document.getElementById("delete-modal-title").textContent = title;
+    document.getElementById("delete-modal-desc").textContent = description;
+    pendingDeleteAction = onConfirm;
+    modal.classList.remove("hidden");
+    if (window.lucide) lucide.createIcons();
+}
+
+window.closeDeleteModal = function () {
+    const modal = document.getElementById("delete-modal");
+    modal.classList.add("hidden");
+    pendingDeleteAction = null;
+};
+
+window.confirmDeleteMessage = function (messageId, messageEl = null) {
+    if (!messageId) {
+        window.showTeacherToast("Missing message ID", true);
         return;
     }
 
-    container.innerHTML = students.map(student => {
-        const name = student.fullName || `${student.firstName || ''} ${student.lastName || ''}`.trim() || 'Student';
-        const isSelected = activeStudent && activeStudent.id === student.id;
-
-        return `
-            <div 
-                onclick="selectStudent('${student.id}')"
-                class="p-3 rounded-xl border transition cursor-pointer flex items-center justify-between ${isSelected ? 'bg-indigo-50 border-indigo-400' : 'bg-slate-50 border-slate-200 hover:border-slate-300'}"
-            >
-                <div>
-                    <h4 class="font-semibold text-slate-800 text-xs">${escapeHtml(name)}</h4>
-                    <p class="text-[10px] text-slate-400">ID: ${student.id || 'N/A'} | Grade: ${student.grade || 'N/A'}</p>
-                </div>
-                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400"></i>
-            </div>
-        `;
-    }).join('');
-
-    if (typeof lucide !== 'undefined') lucide.createIcons();
-}
-
-// Filter directory strictly by ID code
-window.filterStudentList = function() {
-    const queryVal = document.getElementById('teacher-search').value.toLowerCase();
-    const filtered = allStudents.filter(s => {
-        const id = (s.id || '').toLowerCase();
-        return id.includes(queryVal);
-    });
-    renderStudentList(filtered);
-};
-
-window.selectStudent = function(studentId) {
-    activeStudent = allStudents.find(s => s.id === studentId);
-    if (!activeStudent) return;
-
-    renderStudentList(allStudents);
-
-    document.getElementById('no-student-selected').classList.add('hidden');
-    document.getElementById('active-chat-container').classList.remove('hidden');
-
-    const name = activeStudent.fullName || `${activeStudent.firstName || ''} ${activeStudent.lastName || ''}`.trim();
-    document.getElementById('chat-student-name').innerText = name;
-    document.getElementById('chat-student-meta').innerText = `ID: ${activeStudent.id || 'N/A'} | Grade: ${activeStudent.grade || 'N/A'}`;
-
-    loadStudentThread(activeStudent);
-};
-
-async function loadStudentThread(student) {
-    const threadContainer = document.getElementById('teacher-messages-thread');
-
-    try {
-        const studentIdQuery = student.normalizedId || String(student.id || '').toUpperCase();
-        const q = query(
-            collection(db, "student_communications"),
-            where("id", "==", studentIdQuery)
-        );
-        const querySnapshot = await getDocs(q);
-
-        let messages = [];
-        querySnapshot.forEach((docSnap) => {
-            messages.push(docSnap.data());
-        });
-
-        messages.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
-
-        if (messages.length === 0) {
-            threadContainer.innerHTML = `<p class="text-xs text-slate-400 italic text-center py-6">No messages from this student yet.</p>`;
-            return;
+    openDeleteModal(
+        "Delete message?",
+        "This will permanently delete this message from Firebase.",
+        async () => {
+            closeDeleteModal();
+            try {
+                if (typeof window.deleteTeacherMessage !== "function") {
+                    throw new Error("deleteTeacherMessage is not defined in teacher_msgr.js");
+                }
+                await window.deleteTeacherMessage(messageId);
+                if (messageEl) messageEl.remove();
+                window.showTeacherToast("Message deleted from Firebase");
+            } catch (err) {
+                console.error("Failed to delete message:", err);
+                window.showTeacherToast("Could not delete message", true);
+            }
         }
-
-        threadContainer.innerHTML = messages.map(msg => `
-            <div class="message-bubble ${msg.sender === 'admin' || msg.sender === 'teacher' ? 'bg-indigo-600 text-white ml-8' : 'bg-slate-100 text-slate-800 mr-8'} rounded-xl p-3 text-xs shadow-sm">
-                <div class="flex items-center justify-between text-[10px] ${msg.sender === 'admin' || msg.sender === 'teacher' ? 'text-indigo-200' : 'text-slate-400'} mb-1">
-                    <span class="font-bold">${msg.sender === 'admin' || msg.sender === 'teacher' ? 'You (Teacher)' : msg.studentName || 'Student'}</span>
-                    <span>${new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                </div>
-                <p class="whitespace-pre-wrap">${escapeHtml(msg.message)}</p>
-            </div>
-        `).join('');
-
-        threadContainer.scrollTop = threadContainer.scrollHeight;
-
-    } catch (error) {
-        console.error("Error fetching student thread:", error);
-    }
-}
-
-window.sendTeacherReply = async function(event) {
-    event.preventDefault();
-    if (!activeStudent) return;
-
-    const replyInput = document.getElementById('replyText');
-    const content = replyInput.value.trim();
-
-    if (!content) return;
-
-    const studentIdQuery = activeStudent.normalizedId || String(activeStudent.id || '').toUpperCase();
-
-    const payload = {
-        id: studentIdQuery,
-        studentName: activeStudent.fullName || `${activeStudent.firstName || ''} ${activeStudent.lastName || ''}`.trim(),
-        grade: activeStudent.grade || 'N/A',
-        message: content,
-        createdAt: new Date().toISOString(),
-        sender: 'teacher'
-    };
-
-    try {
-        await addDoc(collection(db, "student_communications"), payload);
-        replyInput.value = '';
-        showToast("Reply sent to student!", "success");
-        await loadStudentThread(activeStudent);
-    } catch (error) {
-        console.error("Error sending teacher reply:", error);
-        showToast("Failed to send reply.", "error");
-    }
+    );
 };
 
-function escapeHtml(text) {
-    const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
-    return text.replace(/[&<>"']/g, m => map[m]);
-}
+window.confirmClearChat = function () {
+    const studentName = document.getElementById("chat-student-name")?.textContent || "this student";
+    openDeleteModal(
+        "Clear all messages?",
+        `This will delete all messages with ${studentName} from Firebase.`,
+        async () => {
+            closeDeleteModal();
+            try {
+                if (typeof window.clearTeacherChat !== "function") {
+                    throw new Error("clearTeacherChat is not defined in teacher_msgr.js");
+                }
+                await window.clearTeacherChat();
+                const thread = document.getElementById("teacher-messages-thread");
+                if (thread) {
+                    thread.innerHTML = `<div class="h-full flex items-center justify-center text-xs text-slate-400">No messages yet.</div>`;
+                }
+                window.showTeacherToast("Chat cleared from Firebase");
+            } catch (err) {
+                console.error("Failed to clear chat:", err);
+                window.showTeacherToast("Could not clear chat", true);
+            }
+        }
+    );
+};
 
-function showToast(message, type = 'success') {
-    const toast = document.getElementById('toast');
-    const toastMsg = document.getElementById('toast-message');
-    const toastIcon = document.getElementById('toast-icon');
+document.addEventListener("DOMContentLoaded", () => {
+    scheduleTeacherDailyDate();
 
-    if (!toast || !toastMsg) return;
-    toastMsg.innerText = message;
-    if (toastIcon) {
-        toastIcon.setAttribute('data-lucide', type === 'error' ? 'alert-circle' : 'check-circle-2');
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+    const confirmBtn = document.getElementById("confirm-delete-btn");
+    if (confirmBtn) {
+        confirmBtn.addEventListener("click", () => {
+            if (typeof pendingDeleteAction === "function") {
+                pendingDeleteAction();
+            }
+        });
     }
 
-    toast.classList.remove('translate-x-full');
-    setTimeout(() => toast.classList.add('translate-x-full'), 3500);
-}
+    const modal = document.getElementById("delete-modal");
+    if (modal) {
+        modal.addEventListener("click", (e) => {
+            if (e.target === modal) closeDeleteModal();
+        });
+    }
+
+    const thread = document.getElementById("teacher-messages-thread");
+    if (thread) {
+        thread.addEventListener("click", (e) => {
+            const deleteBtn = e.target.closest("[data-delete-message-id]");
+            if (!deleteBtn) return;
+            const messageId = deleteBtn.getAttribute("data-delete-message-id");
+            const messageEl = deleteBtn.closest("[data-message-item]") || deleteBtn.closest(".group");
+            window.confirmDeleteMessage(messageId, messageEl);
+        });
+    }
+
+    if (window.lucide) {
+        lucide.createIcons();
+    }
+});
