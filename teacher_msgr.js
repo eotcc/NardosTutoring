@@ -149,6 +149,33 @@ function selectStudent(student) {
     listenToMessages(activeStudentId);
 }
 
+function bindThreadDeleteHandler(thread) {
+    if (thread.dataset.deleteBound) return;
+    thread.dataset.deleteBound = "1";
+
+    thread.addEventListener("click", async (event) => {
+        const btn = event.target.closest("[data-delete-message-id]");
+        if (!btn) return;
+
+        const messageId = btn.getAttribute("data-delete-message-id");
+        if (!messageId) return;
+
+        btn.disabled = true;
+        try {
+            await window.deleteTeacherMessage(messageId);
+            if (typeof window.showTeacherToast === "function") {
+                window.showTeacherToast("Message deleted");
+            }
+        } catch (error) {
+            console.error("Delete message failed:", error);
+            btn.disabled = false;
+            if (typeof window.showTeacherToast === "function") {
+                window.showTeacherToast(error?.message || "Could not delete message", true);
+            }
+        }
+    });
+}
+
 function listenToMessages(studentId) {
     if (unsubscribeMessages) {
         unsubscribeMessages();
@@ -157,10 +184,12 @@ function listenToMessages(studentId) {
 
     const thread = document.getElementById("teacher-messages-thread");
     if (!thread) return;
+    bindThreadDeleteHandler(thread);
 
+    const normalizedId = String(studentId || "").trim().toUpperCase();
     const q = query(
         collection(db, MESSAGES_COLLECTION),
-        where("id", "==", studentId)
+        where("id", "==", normalizedId)
     );
 
     unsubscribeMessages = onSnapshot(
@@ -259,35 +288,32 @@ window.sendTeacherReply = async function (event) {
 };
 
 window.deleteTeacherMessage = async function (messageId) {
-    if (!messageId) throw new Error("Missing message ID");
-    await deleteDoc(doc(db, MESSAGES_COLLECTION, messageId));
+    const id = String(messageId || "").trim();
+    if (!id) throw new Error("Missing message ID");
+    await deleteDoc(doc(db, MESSAGES_COLLECTION, id));
 };
 
 window.clearTeacherChat = async function () {
-    if (!activeStudentId) throw new Error("No student selected");
+    const targetId = String(activeStudentId || "").trim();
+    if (!targetId) throw new Error("No student selected");
 
-    const q = query(
-        collection(db, MESSAGES_COLLECTION),
-        where("id", "==", activeStudentId)
+    const candidates = Array.from(
+        new Set([targetId, targetId.toUpperCase(), targetId.toLowerCase()])
     );
+    const snapMap = new Map();
 
-    const snapshot = await getDocs(q);
-    if (snapshot.empty) return;
-
-    let batch = writeBatch(db);
-    let count = 0;
-
-    for (const docSnap of snapshot.docs) {
-        batch.delete(docSnap.ref);
-        count++;
-        if (count === 500) {
-            await batch.commit();
-            batch = writeBatch(db);
-            count = 0;
-        }
+    for (const idVal of candidates) {
+        const q = query(collection(db, MESSAGES_COLLECTION), where("id", "==", idVal));
+        const snapshot = await getDocs(q);
+        snapshot.forEach((docSnap) => snapMap.set(docSnap.id, docSnap.ref));
     }
 
-    if (count > 0) {
+    if (!snapMap.size) return;
+
+    const refs = Array.from(snapMap.values());
+    for (let i = 0; i < refs.length; i += 500) {
+        const batch = writeBatch(db);
+        refs.slice(i, i + 500).forEach((ref) => batch.delete(ref));
         await batch.commit();
     }
 };
