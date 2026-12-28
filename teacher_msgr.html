@@ -24,7 +24,7 @@
                 </div>
                 <div>
                     <h3 id="delete-modal-title" class="text-sm font-bold text-slate-800">Delete message?</h3>
-                    <p id="delete-modal-desc" class="text-xs text-slate-500 mt-1">This will remove the message for you. This action cannot be undone.</p>
+                    <p id="delete-modal-desc" class="text-xs text-slate-500 mt-1">This will permanently remove the message from Firebase.</p>
                 </div>
             </div>
             <div class="flex justify-end gap-2">
@@ -39,7 +39,7 @@
     </div>
 
     <div class="max-w-4xl mx-auto bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden flex flex-col md:flex-row h-[600px]">
-        
+
         <!-- Sidebar: Student Search & Selection -->
         <div class="w-full md:w-1/3 border-r border-slate-200 bg-slate-50 flex flex-col">
             <div class="p-3 border-b border-slate-200 bg-white">
@@ -57,7 +57,7 @@
 
         <!-- Chat Main Area -->
         <div class="w-full md:w-2/3 flex flex-col bg-white">
-            
+
             <!-- Default Placeholder when no student selected -->
             <div id="no-student-selected" class="flex-1 flex flex-col items-center justify-center p-6 text-center">
                 <i data-lucide="message-square" class="w-10 h-10 text-slate-300 mb-2"></i>
@@ -74,7 +74,7 @@
                     </div>
                     <div class="flex items-center gap-2">
                         <span id="active-chat-date" class="text-[10px] font-medium text-indigo-600 bg-indigo-50 border border-indigo-100 px-2 py-1 rounded-lg"></span>
-                        <button type="button" onclick="confirmClearChat()" title="Clear chat messages" class="flex items-center gap-1 text-[10px] font-medium text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 border border-red-100 px-2 py-1 rounded-lg transition-colors">
+                        <button type="button" onclick="confirmClearChat()" title="Clear chat messages in Firebase" class="flex items-center gap-1 text-[10px] font-medium text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 border border-red-100 px-2 py-1 rounded-lg transition-colors">
                             <i data-lucide="trash-2" class="w-3 h-3"></i>
                             <span class="hidden sm:inline">Clear Chat</span>
                         </button>
@@ -95,187 +95,7 @@
 
     </div>
 
-    <script>
-        let currentTeacherCalendarDate = "";
-        let pendingDeleteAction = null;
-        let toastTimeout = null;
-
-        function getTeacherCalendarParts(dateObj = new Date()) {
-            const year = dateObj.getFullYear();
-            const month = String(dateObj.getMonth() + 1).padStart(2, "0");
-            const day = String(dateObj.getDate()).padStart(2, "0");
-            const iso = `${year}-${month}-${day}`;
-            const display = dateObj.toLocaleDateString(undefined, {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-                year: "numeric"
-            });
-            return { iso, display };
-        }
-
-        function setTeacherCalendarDate() {
-            const { iso, display } = getTeacherCalendarParts(new Date());
-            currentTeacherCalendarDate = iso;
-
-            const sidebarDate = document.getElementById("teacher-current-date");
-            if (sidebarDate) {
-                sidebarDate.textContent = display;
-            }
-
-            const chatDate = document.getElementById("active-chat-date");
-            if (chatDate) {
-                chatDate.textContent = iso;
-            }
-        }
-
-        window.getTeacherCalendarDate = function() {
-            if (!currentTeacherCalendarDate) {
-                setTeacherCalendarDate();
-            }
-            return currentTeacherCalendarDate;
-        };
-
-        function scheduleTeacherDailyDate() {
-            setTeacherCalendarDate();
-
-            const now = new Date();
-            const nextMidnight = new Date(
-                now.getFullYear(),
-                now.getMonth(),
-                now.getDate() + 1,
-                0, 0, 0, 0
-            );
-            const msUntilMidnight = Math.max(0, nextMidnight - now);
-
-            setTimeout(() => {
-                setTeacherCalendarDate();
-                setInterval(setTeacherCalendarDate, 24 * 60 * 60 * 1000);
-            }, msUntilMidnight);
-        }
-
-        // Toast helper
-        window.showTeacherToast = function(message, isError = false) {
-            const toast = document.getElementById("toast");
-            const msg = document.getElementById("toast-message");
-            const icon = document.getElementById("toast-icon");
-            if (!toast || !msg || !icon) return;
-
-            msg.textContent = message;
-            icon.setAttribute("data-lucide", isError ? "alert-circle" : "check-circle-2");
-            icon.className = `w-5 h-5 ${isError ? "text-red-400" : "text-emerald-400"}`;
-            if (window.lucide) lucide.createIcons();
-
-            toast.classList.remove("translate-x-full");
-            clearTimeout(toastTimeout);
-            toastTimeout = setTimeout(() => {
-                toast.classList.add("translate-x-full");
-            }, 3000);
-        };
-
-        // Delete confirmation modal helpers
-        function openDeleteModal(title, description, onConfirm) {
-            const modal = document.getElementById("delete-modal");
-            document.getElementById("delete-modal-title").textContent = title;
-            document.getElementById("delete-modal-desc").textContent = description;
-            pendingDeleteAction = onConfirm;
-            modal.classList.remove("hidden");
-            if (window.lucide) lucide.createIcons();
-        }
-
-        window.closeDeleteModal = function() {
-            const modal = document.getElementById("delete-modal");
-            modal.classList.add("hidden");
-            pendingDeleteAction = null;
-        };
-
-        // Confirm deleting a single message
-        window.confirmDeleteMessage = function(messageId, messageEl = null) {
-            openDeleteModal(
-                "Delete message?",
-                "This will permanently delete this message from the teacher view.",
-                async () => {
-                    closeDeleteModal();
-                    try {
-                        if (typeof window.deleteTeacherMessage === "function") {
-                            await window.deleteTeacherMessage(messageId);
-                        } else {
-                            document.dispatchEvent(new CustomEvent("teacher:delete-message", {
-                                detail: { messageId }
-                            }));
-                        }
-                        if (messageEl) messageEl.remove();
-                        window.showTeacherToast("Message deleted");
-                    } catch (err) {
-                        console.error("Failed to delete message:", err);
-                        window.showTeacherToast("Could not delete message", true);
-                    }
-                }
-            );
-        };
-
-        // Confirm clearing the entire active chat thread
-        window.confirmClearChat = function() {
-            const studentName = document.getElementById("chat-student-name")?.textContent || "this student";
-            openDeleteModal(
-                "Clear all messages?",
-                `This will delete all messages in your conversation with ${studentName}.`,
-                async () => {
-                    closeDeleteModal();
-                    try {
-                        if (typeof window.clearTeacherChat === "function") {
-                            await window.clearTeacherChat();
-                        } else {
-                            document.dispatchEvent(new CustomEvent("teacher:clear-chat"));
-                        }
-                        const thread = document.getElementById("teacher-messages-thread");
-                        if (thread) thread.innerHTML = "";
-                        window.showTeacherToast("Chat cleared");
-                    } catch (err) {
-                        console.error("Failed to clear chat:", err);
-                        window.showTeacherToast("Could not clear chat", true);
-                    }
-                }
-            );
-        };
-
-        document.addEventListener("DOMContentLoaded", () => {
-            scheduleTeacherDailyDate();
-
-            const confirmBtn = document.getElementById("confirm-delete-btn");
-            if (confirmBtn) {
-                confirmBtn.addEventListener("click", () => {
-                    if (typeof pendingDeleteAction === "function") {
-                        pendingDeleteAction();
-                    }
-                });
-            }
-
-            // Close modal when clicking backdrop
-            const modal = document.getElementById("delete-modal");
-            if (modal) {
-                modal.addEventListener("click", (e) => {
-                    if (e.target === modal) closeDeleteModal();
-                });
-            }
-
-            // Delegated click handler for per-message delete buttons
-            const thread = document.getElementById("teacher-messages-thread");
-            if (thread) {
-                thread.addEventListener("click", (e) => {
-                    const deleteBtn = e.target.closest("[data-delete-message-id]");
-                    if (!deleteBtn) return;
-                    const messageId = deleteBtn.getAttribute("data-delete-message-id");
-                    const messageEl = deleteBtn.closest("[data-message-item]") || deleteBtn.closest("div.group");
-                    window.confirmDeleteMessage(messageId, messageEl);
-                });
-            }
-
-            if (window.lucide) {
-                lucide.createIcons();
-            }
-        });
-    </script>
+    <script src="teacher_ui.js"></script>
     <script type="module" src="teacher_msgr.js"></script>
 </body>
 </html>
